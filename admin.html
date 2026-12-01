@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>admin · 4o</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:#FDF6F3;font-family:system-ui,sans-serif;color:#2A1E1C;padding:20px;max-width:720px;margin:0 auto;}
+h1{font-family:Georgia,serif;font-style:italic;font-weight:400;font-size:28px;margin:10px 0 18px;}
+.box{background:#fff;border:1px solid #EDE0DC;border-radius:16px;padding:20px;margin-bottom:16px;}
+input{width:100%;border:1.5px solid #EDE0DC;border-radius:10px;padding:11px 14px;font-size:14px;margin-bottom:10px;background:#FDF6F3;outline:none;}
+.btn{background:linear-gradient(135deg,#F2A7BC,#C8788A);color:#fff;border:none;border-radius:999px;padding:11px 22px;font-size:14px;cursor:pointer;}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;}
+.tabs button{background:transparent;border:1.5px solid #EDE0DC;border-radius:999px;padding:8px 16px;font-size:13px;color:#9B8480;cursor:pointer;}
+.tabs button.on{border-color:#C8788A;background:#F7E0E6;color:#A85F70;}
+.count{font-size:13px;color:#9B8480;margin-bottom:12px;}
+.card{background:#fff;border:1px solid #EDE0DC;border-radius:14px;padding:16px;margin-bottom:12px;}
+.fld{font-size:14px;line-height:1.6;margin-bottom:6px;word-break:break-all;white-space:pre-wrap;}
+.fld b{color:#9B8480;font-weight:500;font-size:12px;}
+.btns{display:flex;gap:10px;margin-top:10px;}
+.btns button{flex:1;border-radius:999px;padding:10px;font-size:14px;cursor:pointer;border:none;}
+.ok{background:#C8788A;color:#fff;}
+.no{background:#EDE0DC;color:#2A1E1C;}
+.empty{text-align:center;color:#9B8480;font-family:Georgia,serif;font-style:italic;padding:40px 0;}
+.logout{background:none;border:none;color:#9B8480;font-size:12px;text-decoration:underline;cursor:pointer;float:right;}
+</style>
+</head>
+<body>
+
+<h1>4o · 审核台</h1>
+
+<div id="login" class="box" style="display:none;">
+  <input type="email" id="email" placeholder="邮箱">
+  <input type="password" id="pw" placeholder="密码">
+  <button class="btn" onclick="login()">登录</button>
+</div>
+
+<div id="panel" style="display:none;">
+  <button class="logout" onclick="logout()">退出</button>
+  <div class="tabs">
+    <button data-k="words" class="on" onclick="tab('words')">4o is ___</button>
+    <button data-k="chats" onclick="tab('chats')">Chat Echoes</button>
+    <button data-k="wall" onclick="tab('wall')">The Wall</button>
+    <button data-k="moments" onclick="tab('moments')">K4 Moments</button>
+  </div>
+  <div class="count" id="count"></div>
+  <div id="list"></div>
+</div>
+
+<script>
+const SB = 'https://eomvajsvxadowbxfifuh.supabase.co';
+const KEY = 'sb_publishable_1XH8V6h3_oj0-SgGA75LxQ_MAfQl4Pn';
+const TABLES = {
+  words:   { t: 'word_submissions',   fields: ['word', 'note', 'handle'] },
+  chats:   { t: 'chat_submissions',   fields: ['username', 'raw_input', 'caption', 'media_url'] },
+  wall:    { t: 'wall_messages',      fields: ['name', 'message', 'media_url'] },
+  moments: { t: 'moment_submissions', fields: ['handle', 'description', 'link_url', 'media_url'] }
+};
+let token = sessionStorage.getItem('tok');
+let cur = 'words';
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function hdr(extra) {
+  return Object.assign({ 'apikey': KEY, 'Authorization': 'Bearer ' + token }, extra || {});
+}
+function show() {
+  document.getElementById('login').style.display = token ? 'none' : 'block';
+  document.getElementById('panel').style.display = token ? 'block' : 'none';
+}
+async function login() {
+  const email = document.getElementById('email').value.trim();
+  const pw = document.getElementById('pw').value;
+  const r = await fetch(SB + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    headers: { 'apikey': KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email, password: pw })
+  });
+  const d = await r.json();
+  if (!r.ok || !d.access_token) { alert('登录失败，检查邮箱和密码'); return; }
+  token = d.access_token;
+  sessionStorage.setItem('tok', token);
+  show(); load();
+}
+function logout() {
+  sessionStorage.removeItem('tok');
+  location.reload();
+}
+async function load() {
+  const r = await fetch(SB + '/rest/v1/' + TABLES[cur].t + '?approved=eq.false&order=created_at.desc', { headers: hdr() });
+  if (!r.ok) {
+    document.getElementById('list').innerHTML = '<p class="empty">读取失败，可能需要重新登录</p>';
+    return;
+  }
+  const rows = await r.json();
+  document.getElementById('count').textContent = '待审核：' + rows.length;
+  document.getElementById('list').innerHTML = rows.length
+    ? rows.map(card).join('')
+    : '<p class="empty">目前没有待审核的内容 🌸</p>';
+}
+function card(row) {
+  const f = TABLES[cur].fields
+    .filter(k => row[k])
+    .map(k => '<div class="fld"><b>' + k + '</b><br>' + esc(row[k]) + '</div>')
+    .join('');
+  return '<div class="card">' + f +
+    '<div class="btns">' +
+    '<button class="ok" data-a="ok" data-id="' + esc(row.id) + '">通过</button>' +
+    '<button class="no" data-a="no" data-id="' + esc(row.id) + '">拒绝</button>' +
+    '</div></div>';
+}
+async function approve(id) {
+  await fetch(SB + '/rest/v1/' + TABLES[cur].t + '?id=eq.' + id, {
+    method: 'PATCH',
+    headers: hdr({ 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }),
+    body: JSON.stringify({ approved: true })
+  });
+  load();
+}
+async function reject(id) {
+  if (!confirm('确定拒绝并删除这条？')) return;
+  await fetch(SB + '/rest/v1/' + TABLES[cur].t + '?id=eq.' + id, {
+    method: 'DELETE',
+    headers: hdr()
+  });
+  load();
+}
+document.getElementById('list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  if (b.dataset.a === 'ok') approve(b.dataset.id); else reject(b.dataset.id);
+});
+function tab(k) {
+  cur = k;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  load();
+}
+show();
+if (token) load();
+</script>
+</body>
+</html>
